@@ -38,10 +38,20 @@ async function register(req, res) {
             password: hashedPassword
         });
 
-        const token = await jwt.sign({
+        const accessToken = jwt.sign({
             id: user._id
-        }, config.JWT_SECRET, { expiresIn: '1d' })
+        }, config.JWT_SECRET, { expiresIn: '15m' })
 
+        const refreshToken = jwt.sign({
+            id: user._id
+        }, config.JWT_SECRET, { expiresIn: '7d' })
+
+        res.cookie("refreshToken", refreshToken, {
+            httpOnly: true,
+            secure: true,
+            sameSite: "strict",
+            maxAge: 7 * 24 * 60 * 60 * 1000
+        });
 
         return res.status(201).json({
             success: true,
@@ -50,7 +60,8 @@ async function register(req, res) {
                 id: user._id,
                 userName: user.userName,
                 email: user.email,
-                token: token
+                accessToken: accessToken,
+                // refreshToken: refreshToken
             }
         });
 
@@ -71,4 +82,76 @@ async function register(req, res) {
     }
 }
 
-export default register;
+async function profile(req, res) {
+    try {
+        const token = req.headers.authorization.split(" ")[1]
+        if (!token) {
+            return res.status(401).json({
+                message: "Token not provided!"
+            })
+        }
+
+        const decoded = jwt.verify(token, config.JWT_SECRET)
+
+        const user = await User.findOne({ _id: decoded.id })
+            .select("-password -createdAt -updatedAt");
+
+
+        return res.status(200).json({
+            message: "Data fetched successfully!",
+            data: user
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    }
+}
+
+
+async function refreshToken(req, res) {
+    try {        
+        const refreshToken = req?.cookies?.refreshToken;
+   
+        if(!refreshToken){
+            return res.status(401).json({
+                message: "Refresh token not found"
+            })
+        }
+
+        const decoded = jwt.verify(refreshToken, config.JWT_SECRET)
+
+         const accessToken = jwt.sign({
+            id: decoded._id
+        }, config.JWT_SECRET, { expiresIn: '15m' })
+
+        const newRefreshToken = jwt.sign({
+            id: decoded._id
+        }, config.JWT_SECRET, { expiresIn: '7d' })
+
+        res.cookie("refreshToken", newRefreshToken, {
+            httpOnly: true,
+            secure: true,
+            sameSite: "strict",
+            maxAge: 7 * 24 * 60 * 60 * 1000
+        });
+
+
+
+        return res.status(200).json({
+            message: "Data fetched successfully!",
+            accessToken: accessToken
+        })
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    }
+}
+
+
+
+
+export { register, profile, refreshToken };
